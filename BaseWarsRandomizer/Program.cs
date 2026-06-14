@@ -1,8 +1,8 @@
 ﻿using System;
-using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 
 namespace BaseWars_Randomizer
 {
@@ -178,8 +178,38 @@ namespace BaseWars_Randomizer
 
         #region Player name generation
         static void LoadPlayerNames()
-        {             try
+        {
+            try
             {
+                // First, try to load from embedded resource
+                var assembly = Assembly.GetExecutingAssembly();
+                var resourceName = "BaseWarsRandomizer.PlayerNames.txt";
+
+                using (Stream stream = assembly.GetManifestResourceStream(resourceName))
+                {
+                    if (stream != null)
+                    {
+                        using (StreamReader reader = new StreamReader(stream))
+                        {
+                            string line;
+                            while ((line = reader.ReadLine()) != null)
+                            {
+                                if (!string.IsNullOrWhiteSpace(line) && line.Length <= 7)
+                                {
+                                    AllPlayerNames.Add(line.Trim());
+                                }
+                                else if (line.Length > 7)
+                                {
+                                    Console.WriteLine($"Warning: Name '{line}' exceeds 7 characters and will be skipped.");
+                                }
+                            }
+                        }
+                        Console.WriteLine($"Loaded {AllPlayerNames.Count} player names from embedded resource.\n");
+                        return;
+                    }
+                }
+
+                // Fallback: try to load from external file if embedded resource not found
                 if (File.Exists(PlayerNamesFilePath))
                 {
                     string[] names = File.ReadAllLines(PlayerNamesFilePath);
@@ -194,17 +224,18 @@ namespace BaseWars_Randomizer
                             Console.WriteLine($"Warning: Name '{name}' exceeds 7 characters and will be skipped.");
                         }
                     }
+                    Console.WriteLine($"Loaded {AllPlayerNames.Count} player names from external file.\n");
                 }
                 else
                 {
-                    Console.WriteLine($"{PlayerNamesFilePath} not found. No player names loaded.");
+                    Console.WriteLine($"Warning: PlayerNames.txt not found as embedded resource or at {PlayerNamesFilePath}.");
+                    Console.WriteLine("No player names loaded.\n");
                 }
             }
             catch (IOException ex)
             {
                 Console.WriteLine($"Error loading player names: {ex.Message}");
             }
-            Console.WriteLine($"Loaded {AllPlayerNames.Count} player names from Player List.\n");
         }
         #endregion
 

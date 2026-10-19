@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="../ShadowFlame/ShadowFlame/ShadowFlame.csproj" />
+  <Project Path="BaseWars-Randomizer/BaseWars-Randomizer.csproj" />
+</Solution>

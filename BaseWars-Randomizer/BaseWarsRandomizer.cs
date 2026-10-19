@@ -1,4 +1,5 @@
-﻿using System;
+﻿using ShadowFlame;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -38,6 +39,7 @@ namespace BaseWars_Randomizer
         #endregion
 
         #region Fields
+        private static ConsoleTTS tts = new ConsoleTTS(); //text to speech object
         private static readonly Random rng = new Random();
         private static readonly List<string> chosenTeams = new List<string>();
         private static readonly List<string> outputLines = new List<string>();
@@ -47,7 +49,7 @@ namespace BaseWars_Randomizer
         private static int totalGames;
 
         private static readonly string appDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), 
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             AppFolderName);
         private static readonly string logFilePath = Path.Combine(appDirectory, LogFileName);
         private static readonly string scheduleFilePath = Path.Combine(appDirectory, ScheduleFileName);
@@ -57,18 +59,20 @@ namespace BaseWars_Randomizer
         #region Main Program
         static void Main()
         {
+            Task.WaitAll(tts?.InitializeAsync() ?? Task.CompletedTask);  //
+            
             try
             {
                 InitializeApplication();
-                LoadPlayerNames(); 
+                LoadPlayerNames();
                 RunRandomizer();
             }
             catch (Exception ex)
             {
                 Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine($"\nAn error occurred: {ex.Message}");
+                tts.SpeakAndDisplay ($"\nAn error occurred: {ex.Message}");
                 Console.ResetColor();
-                Console.WriteLine("\nPress any key to exit...");
+                tts.SpeakAndDisplay ("\nPress any key to exit...");
                 Console.ReadKey();
             }
         }
@@ -104,7 +108,7 @@ namespace BaseWars_Randomizer
 
         private static char AskYesNoQuestion(string prompt)
         {
-            Console.WriteLine($"{prompt} (Y/N)");
+            tts.SpeakAndDisplay ($"{prompt} (Y/N)");
             while (true)
             {
                 var key = Console.ReadKey(true).Key;
@@ -116,7 +120,7 @@ namespace BaseWars_Randomizer
                 {
                     return 'N';
                 }
-                Console.WriteLine("Invalid input. Please press 'Y' or 'N'.");
+                tts.SpeakAndDisplay ("Invalid input. Please press 'Y' or 'N'.");
             }
         }
         #endregion
@@ -181,60 +185,74 @@ namespace BaseWars_Randomizer
         {
             try
             {
-                // First, try to load from embedded resource
                 var assembly = Assembly.GetExecutingAssembly();
-                var resourceName = "BaseWarsRandomizer.PlayerNames.txt";
 
-                using (Stream stream = assembly.GetManifestResourceStream(resourceName))
+                // Look for any embedded resource that ends with PlayerNames.txt (namespace may vary)
+                var resourceName = assembly.GetManifestResourceNames()
+                                           .FirstOrDefault(r => r.EndsWith("PlayerNames.txt", StringComparison.OrdinalIgnoreCase));
+
+                if (!string.IsNullOrEmpty(resourceName))
                 {
-                    if (stream != null)
+                    using (Stream stream = assembly.GetManifestResourceStream(resourceName))
                     {
-                        using (StreamReader reader = new StreamReader(stream))
+                        if (stream != null)
                         {
-                            string line;
-                            while ((line = reader.ReadLine()) != null)
+                            using (StreamReader reader = new StreamReader(stream))
                             {
-                                if (!string.IsNullOrWhiteSpace(line) && line.Length <= 7)
+                                string line;
+                                while ((line = reader.ReadLine()) != null)
                                 {
-                                    AllPlayerNames.Add(line.Trim());
-                                }
-                                else if (line.Length > 7)
-                                {
-                                    Console.WriteLine($"Warning: Name '{line}' exceeds 7 characters and will be skipped.");
+                                    if (!string.IsNullOrWhiteSpace(line) && line.Length <= 7)
+                                    {
+                                        AllPlayerNames.Add(line.Trim());
+                                    }
+                                    else if (line.Length > 7)
+                                    {
+                                        tts.SpeakAndDisplay ($"Warning: Name '{line}' exceeds 7 characters and will be skipped.");
+                                    }
                                 }
                             }
+                            tts.SpeakAndDisplay ($"Loaded {AllPlayerNames.Count} player names from embedded resource '{resourceName}'.\n");
+                            return;
                         }
-                        Console.WriteLine($"Loaded {AllPlayerNames.Count} player names from embedded resource.\n");
+                    }
+                }
+
+                // Fallback: check common file locations (output directory, current dir, and the app data directory)
+                var possiblePaths = new[]
+                {
+                    Path.Combine(AppContext.BaseDirectory, "PlayerNames.txt"),
+                    Path.Combine(Directory.GetCurrentDirectory(), "PlayerNames.txt"),
+                    PlayerNamesFilePath
+                };
+
+                foreach (var path in possiblePaths)
+                {
+                    if (File.Exists(path))
+                    {
+                        string[] names = File.ReadAllLines(path);
+                        foreach (string name in names)
+                        {
+                            if (!string.IsNullOrWhiteSpace(name) && name.Length <= 7)
+                            {
+                                AllPlayerNames.Add(name.Trim());
+                            }
+                            else if (name.Length > 7)
+                            {
+                                tts.SpeakAndDisplay ($"Warning: Name '{name}' exceeds 7 characters and will be skipped.");
+                            }
+                        }
+                        tts.SpeakAndDisplay ($"Loaded {AllPlayerNames.Count} player names from file '{path}'.\n");
                         return;
                     }
                 }
 
-                // Fallback: try to load from external file if embedded resource not found
-                if (File.Exists(PlayerNamesFilePath))
-                {
-                    string[] names = File.ReadAllLines(PlayerNamesFilePath);
-                    foreach (string name in names)
-                    {
-                        if (!string.IsNullOrWhiteSpace(name) && name.Length <= 7)
-                        {
-                            AllPlayerNames.Add(name.Trim());
-                        }
-                        else if (name.Length > 7)
-                        {
-                            Console.WriteLine($"Warning: Name '{name}' exceeds 7 characters and will be skipped.");
-                        }
-                    }
-                    Console.WriteLine($"Loaded {AllPlayerNames.Count} player names from external file.\n");
-                }
-                else
-                {
-                    Console.WriteLine($"Warning: PlayerNames.txt not found as embedded resource or at {PlayerNamesFilePath}.");
-                    Console.WriteLine("No player names loaded.\n");
-                }
+                tts.SpeakAndDisplay ($"Warning: PlayerNames.txt not found as embedded resource or at any of the expected paths: {string.Join(", ", possiblePaths)}.");
+                tts.SpeakAndDisplay ("No player names loaded.\n");
             }
             catch (IOException ex)
             {
-                Console.WriteLine($"Error loading player names: {ex.Message}");
+                tts.SpeakAndDisplay ($"Error loading player names: {ex.Message}");
             }
         }
         #endregion
@@ -248,14 +266,14 @@ namespace BaseWars_Randomizer
                 {
                     foreach (string line in outputLines)
                     {
-                        Console.WriteLine(line);
+                        tts.SpeakAndDisplay (line);
                         writer.WriteLine(line);
                     }
                 }
             }
             catch (IOException ex)
             {
-                Console.WriteLine($"\nWarning: Could not write to log file: {ex.Message}");
+                tts.SpeakAndDisplay ($"\nWarning: Could not write to log file: {ex.Message}");
             }
         }
         #endregion
@@ -266,7 +284,7 @@ namespace BaseWars_Randomizer
             List<string> scheduleLines = GenerateAllMatchups();
             ShuffleSchedule(scheduleLines);
             WriteScheduleToFile(scheduleLines);
-            Console.WriteLine(scheduleLines.Count + " game schedule generated.");
+            tts.SpeakAndDisplay (scheduleLines.Count + " game schedule generated.");
         }
 
         private static List<string> GenerateAllMatchups()
@@ -335,12 +353,12 @@ namespace BaseWars_Randomizer
             }
             catch (IOException ex)
             {
-                Console.WriteLine($"\nWarning: Could not write schedule file: {ex.Message}");
+                tts.SpeakAndDisplay ($"\nWarning: Could not write schedule file: {ex.Message}");
             }
         }
         #endregion
 
-         static void GenerateRandomTeam(String TeamName)
+        static void GenerateRandomTeam(String TeamName)
         {
             //<number> <Robot Type> <Player name> <position>
 
@@ -367,7 +385,7 @@ namespace BaseWars_Randomizer
             List<string> RandomRobotTypes = new List<string>();
             for (int i = 0; i < PlayersPerTeam; i++)
             {
-                RandomRobotTypes.Add(RobotTypes[rng.Next(RobotTypes.Length)]);  
+                RandomRobotTypes.Add(RobotTypes[rng.Next(RobotTypes.Length)]);
             }
 
 
@@ -393,7 +411,7 @@ namespace BaseWars_Randomizer
                  "Shoulder"
  };
             string firstShopCategory = ShopCategories[rng.Next(ShopCategories.Length)];
-            
+
             AddOutput($"             Team:  {TeamName}");
             AddOutput($"          Manager:  {ManagerName}");
             AddOutput($"1st shop category:  {firstShopCategory}");
@@ -403,7 +421,7 @@ namespace BaseWars_Randomizer
             for (int i = 0; i < PlayersPerTeam; i++)
             {
                 //line up data into columns for better readability, using padding
-                
+
                 string playerInfo = $"     {(i + 1).ToString().PadLeft(1)} {RandomRobotTypes[i % RandomRobotTypes.Count].PadRight(7)} {RandomPlayerNames[i].PadRight(7)} {RandomPositions[i % RandomPositions.Count].PadLeft(2)}";
                 AddOutput(playerInfo);
             }
